@@ -1,0 +1,1907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stopwatch" />
+  <title>Stopwatch</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.png" type="image/png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel-label: #000000;
+      --panel-clock: #000000;
+      --text: #f5f7fb;
+      --border: rgba(255, 255, 255, 0.12);
+      --green: #2cbf5b;
+      --yellow: #e3b341;
+      --neutral: #d0d7e2;
+      --rk-grey: #999999;
+
+      --time-size: clamp(2rem, 8vw, 5rem);
+      --label-size: clamp(1rem, 2.2vw, 1.35rem);
+      --side-pad: 10px;
+
+      --label-pad-y: calc(var(--label-size) / 3);
+      --clock-top-pad: calc((var(--time-size) - var(--label-size)) / 3);
+      --clock-bottom-pad: calc(var(--time-size) / 4);
+      --button-height: calc(var(--time-size) * 0.5);
+      --button-text-size: calc(var(--button-height) * 0.86);
+      --button-pad-block: calc(var(--button-height) * 0.07);
+
+      --label-box-height: calc(var(--label-size) + (2 * var(--label-pad-y)));
+      --clock-box-height: calc(var(--time-size) + var(--clock-top-pad) + var(--clock-bottom-pad));
+      --set-gap: calc(var(--label-box-height) / 2);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .page {
+      width: 100%;
+      min-height: 100vh;
+      display: grid;
+      align-content: center;
+      justify-content: stretch;
+      position: relative;
+    }
+
+    .page.free-mode {
+      display: block;
+      min-height: 100vh;
+    }
+
+    .app {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .app.free-mode {
+      position: relative;
+      min-height: 100vh;
+    }
+
+    .set {
+      width: 100%;
+      background: #000;
+      transition: opacity 120ms cubic-bezier(0.2, 0, 0.2, 1);
+    }
+
+    .set.removing {
+      opacity: 0;
+      transform: scale(0.965);
+      filter: saturate(1.22) brightness(0.86) drop-shadow(0 0 18px rgba(255, 58, 58, 0.5));
+      pointer-events: none;
+    }
+
+    .set + .set {
+      margin-top: var(--set-gap);
+    }
+
+    .app.free-mode .set {
+      position: absolute;
+      left: 0;
+      margin-top: 0;
+    }
+
+    .app.free-mode .set + .set {
+      margin-top: 0;
+    }
+
+    .set.dragging {
+      opacity: 0.5;
+      z-index: 1000;
+      pointer-events: none;
+    }
+
+    .set-placeholder {
+      width: 100%;
+      border: 1px dashed rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.035);
+      border-radius: 0;
+    }
+
+    .order-placeholder {
+      display: none !important;
+    }
+
+    .label-box,
+    .clock-box,
+    .buttons {
+      width: 100%;
+      margin: 0;
+    }
+
+    .label-box {
+      min-height: var(--label-box-height);
+      padding: var(--label-pad-y) var(--side-pad);
+      background: var(--panel-label);
+      border: 1px solid var(--border);
+      border-bottom: 0;
+      color: var(--text);
+      font-size: var(--label-size);
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      outline: none;
+      cursor: text;
+      overflow-wrap: anywhere;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .clock-box {
+      height: var(--clock-box-height);
+      padding: var(--clock-top-pad) var(--side-pad) var(--clock-bottom-pad);
+      background: var(--panel-clock);
+      border: 1px solid var(--border);
+      border-bottom: 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .time {
+      width: 100%;
+      height: var(--time-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      text-align: center;
+      line-height: 1;
+      letter-spacing: 0.04em;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      font-size: var(--time-size);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .time-char {
+      display: inline-block;
+      line-height: 1;
+    }
+
+    .drag-handle-hitbox {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      min-width: 0;
+      min-height: 0;
+      touch-action: none;
+    }
+
+    .drag-handle-hitbox::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -100%;
+      right: -100%;
+    }
+
+    .left-digit,
+    .mode-digit,
+    .rightmost-digit {
+      cursor: pointer;
+    }
+
+    .drag-handle {
+      cursor: grab;
+      touch-action: none;
+      position: relative;
+      z-index: 1;
+    }
+
+    .set.drag-feedback {
+      transform: none;
+      transform-origin: center center;
+    }
+
+    .set.dragging .drag-handle {
+      cursor: grabbing;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .mode-digit:hover {
+        color: var(--green);
+      }
+    }
+
+    .buttons {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0;
+      border: 1px solid var(--border);
+    }
+
+    .btn {
+      min-width: 0;
+      width: 100%;
+      height: var(--button-height);
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: var(--neutral);
+      color: #111;
+      padding: var(--button-pad-block) 0;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      overflow: hidden;
+      position: relative;
+      isolation: isolate;
+      transform: translateY(0) scale(1);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+        0 3px 0 rgba(0, 0, 0, 0.34);
+      transition:
+        transform 60ms cubic-bezier(0.2, 0, 0.2, 1),
+        box-shadow 60ms cubic-bezier(0.2, 0, 0.2, 1),
+        filter 60ms cubic-bezier(0.2, 0, 0.2, 1),
+        background-color 60ms cubic-bezier(0.2, 0, 0.2, 1);
+      will-change: transform, box-shadow, filter;
+    }
+
+    .btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 32%, rgba(255, 255, 255, 0) 55%),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0));
+      opacity: 1;
+      transition: opacity 60ms cubic-bezier(0.2, 0, 0.2, 1);
+      z-index: 0;
+    }
+
+    .haptic-switch-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0.018;
+      z-index: 2;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      cursor: pointer;
+      touch-action: manipulation;
+      appearance: auto;
+      -webkit-appearance: auto;
+    }
+
+    .btn.is-pressing {
+      transform: translateY(1px) scale(0.972);
+      filter: brightness(0.9) contrast(1.08) saturate(1.02);
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 0 0 rgba(0, 0, 0, 0);
+    }
+
+    .btn.is-pressing::before {
+      opacity: 0.18;
+    }
+
+    .btn-label {
+      display: block;
+      font-size: var(--button-text-size);
+      line-height: 1;
+      font-weight: 800;
+      pointer-events: none;
+      position: relative;
+      z-index: 1;
+      transform: translateY(0);
+      transition: transform 60ms cubic-bezier(0.2, 0, 0.2, 1), letter-spacing 60ms cubic-bezier(0.2, 0, 0.2, 1);
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .btn.is-pressing .btn-label {
+      transform: translateY(1px);
+      letter-spacing: 0.01em;
+    }
+
+    .btn:last-child { border-right: 0; }
+    .btn:hover { filter: brightness(1.04); }
+    .btn:active { filter: brightness(0.96); }
+
+    .toggle.running {
+      background: var(--green);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+        0 3px 0 rgba(0, 0, 0, 0.34),
+        0 0 12px rgba(44, 191, 91, 0.52),
+        0 0 24px rgba(44, 191, 91, 0.28);
+    }
+    .toggle.paused { background: var(--yellow); }
+    .reset, .kill { background: #ffffff; }
+    .btn.alt-rest { background: #ffffff; }
+    .btn.live-red-press {
+      background: #ff3b30 !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+        0 3px 0 rgba(0, 0, 0, 0.34),
+        0 0 16px rgba(255, 59, 48, 0.88),
+        0 0 34px rgba(255, 59, 48, 0.62),
+        0 0 56px rgba(255, 59, 48, 0.34);
+    }
+    .btn.live-red-press.is-pressing {
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 0 18px rgba(255, 59, 48, 0.92),
+        0 0 38px rgba(255, 59, 48, 0.68),
+        0 0 64px rgba(255, 59, 48, 0.4);
+    }
+    .btn.live-toggle-running-preview {
+      background: var(--green) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+        0 3px 0 rgba(0, 0, 0, 0.34),
+        0 0 12px rgba(44, 191, 91, 0.52),
+        0 0 24px rgba(44, 191, 91, 0.28);
+    }
+    .btn.live-toggle-paused-preview {
+      background: var(--yellow) !important;
+    }
+    .toggle.running.is-pressing,
+    .btn.live-toggle-running-preview.is-pressing {
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 0 10px rgba(44, 191, 91, 0.48),
+        0 0 20px rgba(44, 191, 91, 0.24);
+    }
+
+    .choice-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      background: rgba(0, 0, 0, 0.6);
+      z-index: 2000;
+    }
+
+    .choice-overlay.open {
+      display: flex;
+    }
+
+    .choice-box {
+      width: 50vmin;
+      height: 50vmin;
+      background: #000;
+      border: 1px solid var(--border);
+      display: grid;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .choice-text {
+      padding: 0 6%;
+      color: var(--text);
+      font-size: var(--time-size);
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .choice-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      min-height: 0;
+    }
+
+    .choice-btn {
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: var(--neutral);
+      color: #111;
+      min-height: 0;
+      padding: 0;
+      font-size: var(--time-size);
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .choice-btn:last-child {
+      border-right: 0;
+    }
+
+    .choice-fit-measure {
+      position: fixed;
+      left: -99999px;
+      top: -99999px;
+      visibility: hidden;
+      white-space: nowrap;
+      line-height: 1;
+      pointer-events: none;
+    }
+
+    @media (max-width: 520px) {
+      :root {
+        --time-size: clamp(1.55rem, 9vw, 2.8rem);
+        --label-size: clamp(0.95rem, 3.6vw, 1.1rem);
+        --side-pad: 6px;
+      }
+
+      .time { letter-spacing: 0.02em; }
+    }
+  </style>
+</head>
+<body>
+  <div id="page" class="page">
+    <main id="app" class="app" aria-label="Stopwatch app"></main>
+  </div>
+
+  <div id="choiceOverlay" class="choice-overlay" aria-hidden="true">
+    <div class="choice-box" role="dialog" aria-modal="true" aria-labelledby="choiceText">
+      <div id="choiceText" class="choice-text">Delete?</div>
+      <div class="choice-actions">
+        <button id="choiceLeft" type="button" class="choice-btn">N</button>
+        <button id="choiceRight" type="button" class="choice-btn">Y</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const page = document.getElementById('page');
+    const app = document.getElementById('app');
+    const MAX_SETS = 10;
+    const STORAGE_KEY = 'stopwatch-master-state-v2';
+    const states = new Map();
+    let nextSetId = 1;
+    let nextLabelNumber = 1;
+    let dragState = null;
+    let isPageBackgroundDark = true;
+    let currentLayoutMode = 'stack';
+    let dialogResolver = null;
+    let dialogConfig = null;
+    let resizeRaf = null;
+
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    const choiceOverlay = document.getElementById('choiceOverlay');
+    const choiceText = document.getElementById('choiceText');
+    const choiceLeft = document.getElementById('choiceLeft');
+    const choiceRight = document.getElementById('choiceRight');
+    const choiceMeasure = document.createElement('span');
+    choiceMeasure.className = 'choice-fit-measure';
+    document.body.appendChild(choiceMeasure);
+
+    function loadSavedAppState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        if (!Array.isArray(parsed.sets)) return null;
+        return parsed;
+      } catch (error) {
+        console.error('Failed to load saved stopwatch state:', error);
+        return null;
+      }
+    }
+
+    function getOrderedStates() {
+      return [...app.querySelectorAll('.set')]
+        .map((el) => states.get(Number(el.dataset.id)))
+        .filter(Boolean);
+    }
+
+    function getSetGapPx() {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--set-gap');
+      const value = parseFloat(raw);
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function getNaturalStackMetrics(orderStates = getOrderedStates()) {
+      const gap = getSetGapPx();
+      const tops = [];
+      let cursor = 0;
+
+      orderStates.forEach((state, index) => {
+        tops.push(cursor);
+        const height = state.el.getBoundingClientRect().height;
+        cursor += height;
+        if (index < orderStates.length - 1) cursor += gap;
+      });
+
+      return { tops, totalHeight: Math.max(cursor, 1) };
+    }
+
+    function getFreeTopPx(state) {
+      return Number.isFinite(state.freeTopPx) ? state.freeTopPx : 0;
+    }
+
+    function setFreeTopPx(state, topPx) {
+      const nextTop = Math.max(0, Number(topPx) || 0);
+      state.freeTopPx = nextTop;
+      state.el.style.top = `${nextTop}px`;
+      state.el.style.left = '0px';
+      state.el.style.width = '100%';
+    }
+
+    function clearFreePlacement(state) {
+      state.freeTopPx = null;
+      state.freeTopRatio = null;
+      state.el.style.position = '';
+      state.el.style.left = '';
+      state.el.style.top = '';
+      state.el.style.width = '';
+      state.el.style.zIndex = '';
+    }
+
+    function updateFreeRatiosFromCurrentPositions() {
+      const ordered = getOrderedStates();
+      const metrics = getNaturalStackMetrics(ordered);
+      const base = metrics.totalHeight || 1;
+      ordered.forEach((state) => {
+        state.freeTopRatio = getFreeTopPx(state) / base;
+      });
+    }
+
+    function updateFreeAppHeight(extraBottom = 0) {
+      if (currentLayoutMode !== 'free') {
+        app.style.height = '';
+        return;
+      }
+
+      let maxBottom = 0;
+      getOrderedStates().forEach((state) => {
+        const bottom = getFreeTopPx(state) + state.el.getBoundingClientRect().height;
+        if (bottom > maxBottom) maxBottom = bottom;
+      });
+      maxBottom = Math.max(maxBottom, extraBottom, window.innerHeight);
+      app.style.height = `${Math.ceil(maxBottom)}px`;
+    }
+
+    function normalizeFreeLayout(draggedState = null, draggedTop = null) {
+      if (currentLayoutMode !== 'free') return;
+
+      const ordered = getOrderedStates();
+      if (!ordered.length) {
+        updateFreeAppHeight();
+        return;
+      }
+
+      const heights = ordered.map((state) => state.el.getBoundingClientRect().height);
+      const finalTops = [];
+
+      ordered.forEach((state, index) => {
+        const desiredTop = state === draggedState && Number.isFinite(draggedTop)
+          ? Math.max(0, draggedTop)
+          : Math.max(0, getFreeTopPx(state));
+
+        if (index === 0) {
+          finalTops[index] = desiredTop;
+          return;
+        }
+
+        finalTops[index] = Math.max(desiredTop, finalTops[index - 1] + heights[index - 1]);
+      });
+
+      ordered.forEach((state, index) => setFreeTopPx(state, finalTops[index]));
+      updateFreeRatiosFromCurrentPositions();
+      updateFreeAppHeight();
+    }
+
+    function applyFreeLayoutFromRatios() {
+      if (currentLayoutMode !== 'free') return;
+      const ordered = getOrderedStates();
+      if (!ordered.length) {
+        updateFreeAppHeight();
+        return;
+      }
+
+      const metrics = getNaturalStackMetrics(ordered);
+      const base = metrics.totalHeight || 1;
+      ordered.forEach((state, index) => {
+        const ratio = Number.isFinite(state.freeTopRatio)
+          ? state.freeTopRatio
+          : metrics.tops[index] / base;
+        setFreeTopPx(state, ratio * base);
+      });
+      normalizeFreeLayout();
+    }
+
+    function saveAppState() {
+      try {
+        const payload = {
+          version: 3,
+          nextSetId,
+          nextLabelNumber,
+          isPageBackgroundDark,
+          layoutMode: currentLayoutMode,
+          sets: getOrderedStates().map((state) => ({
+            id: state.id,
+            label: (state.labelEl.textContent || '').replace(/\s+/g, ' ').trim() || state.defaultLabel,
+            defaultLabel: state.defaultLabel,
+            running: state.running,
+            elapsedBeforeStart: Math.max(0, Math.floor(state.elapsedBeforeStart)),
+            startTime: state.running ? state.startTime : 0,
+            resetAltRest: state.resetAltRest === true,
+            killAltRest: state.killAltRest === true,
+            freeTopRatio: currentLayoutMode === 'free' && Number.isFinite(state.freeTopRatio)
+              ? state.freeTopRatio
+              : null
+          }))
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (error) {
+        console.error('Failed to save stopwatch state:', error);
+      }
+    }
+
+    function applyPageBackground() {
+      const nextBackground = isPageBackgroundDark ? '#0f1115' : '#ffffff';
+      document.documentElement.style.setProperty('--bg', nextBackground);
+      if (themeColorMeta) themeColorMeta.setAttribute('content', nextBackground);
+    }
+
+    function togglePageBackground() {
+      isPageBackgroundDark = !isPageBackgroundDark;
+      applyPageBackground();
+      saveAppState();
+    }
+
+    function fitDialogTextToBox(element, text, options = {}) {
+      const rect = element.getBoundingClientRect();
+      const boxWidth = rect.width;
+      const boxHeight = rect.height;
+      if (!(boxWidth > 0) || !(boxHeight > 0)) return;
+
+      const maxWidth = boxWidth * 0.8;
+      const maxHeight = boxHeight * 0.8;
+      const minSize = Math.max(12, Math.min(boxWidth, boxHeight) * 0.12);
+      const maxSize = Math.max(minSize, Math.min(boxWidth, boxHeight));
+
+      choiceMeasure.style.fontFamily = options.fontFamily || 'Arial, Helvetica, sans-serif';
+      choiceMeasure.style.fontWeight = String(options.fontWeight || 800);
+      choiceMeasure.style.textTransform = options.textTransform || 'none';
+
+      let low = minSize;
+      let high = maxSize;
+      let best = minSize;
+      const measureText = String(text || '');
+
+      for (let i = 0; i < 24; i += 1) {
+        const mid = (low + high) / 2;
+        choiceMeasure.style.fontSize = `${mid}px`;
+        choiceMeasure.textContent = measureText;
+        const fitsWidth = choiceMeasure.getBoundingClientRect().width <= maxWidth;
+        const fitsHeight = mid <= maxHeight;
+
+        if (fitsWidth && fitsHeight) {
+          best = mid;
+          low = mid;
+        } else {
+          high = mid;
+        }
+      }
+
+      element.style.fontSize = `${best}px`;
+    }
+
+    function fitOpenDialog() {
+      if (!dialogConfig) return;
+      fitDialogTextToBox(choiceText, choiceText.textContent, {
+        fontWeight: 700,
+        textTransform: 'none'
+      });
+      fitDialogTextToBox(choiceLeft, choiceLeft.textContent, {
+        fontWeight: 800,
+        textTransform: 'none'
+      });
+      fitDialogTextToBox(choiceRight, choiceRight.textContent, {
+        fontWeight: 800,
+        textTransform: 'none'
+      });
+    }
+
+    function createHapticOverlay(buttonEl, options = {}) {
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.setAttribute('switch', '');
+      input.className = 'haptic-switch-overlay';
+      input.tabIndex = -1;
+      input.setAttribute('aria-hidden', 'true');
+
+      const clearTogglePreview = () => {
+        buttonEl.classList.remove('live-toggle-running-preview', 'live-toggle-paused-preview');
+      };
+
+      const pressOn = () => {
+        buttonEl.classList.add('is-pressing');
+        if (options.liveRedPress === true) {
+          buttonEl.classList.add('live-red-press');
+        }
+        if (options.togglePreview === true) {
+          clearTogglePreview();
+          if (buttonEl.classList.contains('running')) {
+            buttonEl.classList.add('live-toggle-paused-preview');
+          } else {
+            buttonEl.classList.add('live-toggle-running-preview');
+          }
+        }
+      };
+
+      const pressOff = (keepTogglePreview = false) => {
+        buttonEl.classList.remove('is-pressing');
+        if (options.liveRedPress === true) {
+          buttonEl.classList.remove('live-red-press');
+        }
+        if (!keepTogglePreview) {
+          clearTogglePreview();
+        }
+      };
+
+      const releaseKeepPreview = () => pressOff(options.togglePreview === true);
+      const cancelPress = () => pressOff(false);
+
+      input.addEventListener('pointerdown', pressOn, { passive: true });
+      input.addEventListener('pointerup', releaseKeepPreview, { passive: true });
+      input.addEventListener('pointercancel', cancelPress, { passive: true });
+      input.addEventListener('lostpointercapture', cancelPress, { passive: true });
+      input.addEventListener('touchstart', pressOn, { passive: true });
+      input.addEventListener('touchend', releaseKeepPreview, { passive: true });
+      input.addEventListener('touchcancel', cancelPress, { passive: true });
+      input.addEventListener('mousedown', pressOn, { passive: true });
+      input.addEventListener('mouseup', releaseKeepPreview, { passive: true });
+      input.addEventListener('mouseleave', cancelPress, { passive: true });
+      input.addEventListener('dragstart', cancelPress, { passive: true });
+      input.addEventListener('blur', cancelPress);
+      input.addEventListener('change', () => pressOff(false));
+
+      buttonEl.prepend(input);
+      return input;
+    }
+
+    function bindHapticButtonAction(buttonEl, hapticInput, action, options = {}) {
+      let suppressClickUntil = 0;
+
+      const markSuppressed = (ms = 700) => {
+        suppressClickUntil = performance.now() + ms;
+      };
+
+      const invoke = () => {
+        action();
+        if (options.resetAfterTap === true) {
+          requestAnimationFrame(() => {
+            hapticInput.checked = false;
+          });
+        }
+      };
+
+      hapticInput.addEventListener('click', (event) => {
+        markSuppressed();
+        event.stopPropagation();
+      });
+
+      hapticInput.addEventListener('change', (event) => {
+        markSuppressed();
+        event.stopPropagation();
+        invoke();
+      });
+
+      buttonEl.addEventListener('click', (event) => {
+        if (event.target === hapticInput) return;
+        if (performance.now() < suppressClickUntil) return;
+        invoke();
+      });
+    }
+
+    function closeChoiceDialog(result) {
+      if (!dialogResolver) return;
+      const resolve = dialogResolver;
+      dialogResolver = null;
+      dialogConfig = null;
+      choiceOverlay.classList.remove('open');
+      choiceOverlay.setAttribute('aria-hidden', 'true');
+      choiceText.style.fontSize = '';
+      choiceLeft.style.fontSize = '';
+      choiceRight.style.fontSize = '';
+      resolve(result);
+    }
+
+    function openTwoChoiceDialog(config) {
+      if (dialogResolver) return Promise.resolve(config.cancelValue ?? null);
+
+      dialogConfig = {
+        text: config.text || '',
+        leftLabel: config.leftLabel || 'N',
+        rightLabel: config.rightLabel || 'Y',
+        leftValue: config.leftValue,
+        rightValue: config.rightValue,
+        cancelValue: config.cancelValue ?? null,
+        focus: config.focus === 'left' ? 'left' : 'right'
+      };
+
+      choiceText.textContent = dialogConfig.text;
+      choiceLeft.textContent = dialogConfig.leftLabel;
+      choiceRight.textContent = dialogConfig.rightLabel;
+      choiceOverlay.classList.add('open');
+      choiceOverlay.setAttribute('aria-hidden', 'false');
+
+      requestAnimationFrame(() => {
+        fitOpenDialog();
+        if (dialogConfig.focus === 'left') choiceLeft.focus();
+        else choiceRight.focus();
+      });
+
+      return new Promise((resolve) => {
+        dialogResolver = resolve;
+      });
+    }
+
+    function pad2(num) {
+      return String(num).padStart(2, '0');
+    }
+
+    function formatTimeParts(msTotal) {
+      const total = Math.max(0, Math.floor(msTotal));
+      const hours = Math.floor(total / 3600000);
+      const minutes = Math.floor((total % 3600000) / 60000);
+      const seconds = Math.floor((total % 60000) / 1000);
+      const centiseconds = Math.floor((total % 1000) / 10);
+      return {
+        hours: pad2(hours),
+        minutes: pad2(minutes),
+        seconds: pad2(seconds),
+        centiseconds: pad2(centiseconds)
+      };
+    }
+
+    function getElapsed(state, nowMs = Date.now()) {
+      return state.running
+        ? state.elapsedBeforeStart + Math.max(0, nowMs - state.startTime)
+        : state.elapsedBeforeStart;
+    }
+
+    function renderDisplay(state, ms) {
+      const parts = formatTimeParts(ms);
+      state.leftDigit.textContent = parts.hours.charAt(0);
+      state.modeDigit.textContent = parts.hours.charAt(1);
+      state.minutesEl.textContent = parts.minutes;
+      state.secondsEl.textContent = parts.seconds;
+      state.centisecondsTensEl.textContent = parts.centiseconds.charAt(0);
+      state.rightmostDigitEl.textContent = parts.centiseconds.charAt(1);
+    }
+
+    function syncRestButtons(state) {
+      state.resetBtn.classList.remove('alt-rest');
+      state.killBtn.classList.remove('alt-rest');
+    }
+
+    function syncUI(state) {
+      state.toggleBtn.classList.toggle('running', state.running);
+      state.toggleBtn.classList.toggle('paused', !state.running);
+      if (state.toggleHapticInput) state.toggleHapticInput.checked = state.running;
+      syncRestButtons(state);
+    }
+
+    function toggleResetRestVisual(state) {
+      state.resetAltRest = false;
+      syncRestButtons(state);
+    }
+
+    function toggleKillRestVisual(state) {
+      state.killAltRest = false;
+      syncRestButtons(state);
+    }
+
+
+    function frame(state) {
+      renderDisplay(state, getElapsed(state));
+      if (state.running) {
+        state.rafId = requestAnimationFrame(() => frame(state));
+      } else {
+        state.rafId = null;
+      }
+    }
+
+    function start(state) {
+      if (state.running) return;
+      state.running = true;
+      state.startTime = Date.now();
+      syncUI(state);
+      saveAppState();
+      if (state.rafId !== null) cancelAnimationFrame(state.rafId);
+      frame(state);
+    }
+
+    function pause(state) {
+      if (!state.running) return;
+      state.elapsedBeforeStart = getElapsed(state);
+      state.running = false;
+      state.startTime = 0;
+      if (state.rafId !== null) cancelAnimationFrame(state.rafId);
+      state.rafId = null;
+      renderDisplay(state, state.elapsedBeforeStart);
+      syncUI(state);
+      saveAppState();
+    }
+
+    function toggle(state) {
+      if (state.running) pause(state);
+      else start(state);
+    }
+
+    function reset(state) {
+      state.elapsedBeforeStart = 0;
+      if (state.running) {
+        state.startTime = Date.now();
+        saveAppState();
+        if (state.rafId !== null) cancelAnimationFrame(state.rafId);
+        frame(state);
+      } else {
+        renderDisplay(state, 0);
+        syncUI(state);
+        saveAppState();
+      }
+    }
+
+    function isZeroStopped(state) {
+      return !state.running && state.elapsedBeforeStart === 0;
+    }
+
+    function refreshFreeLayoutAfterLabelChange() {
+      if (currentLayoutMode !== 'free') return;
+      normalizeFreeLayout();
+      saveAppState();
+    }
+
+    async function removeSet(id) {
+      if (states.size <= 1) return;
+      const state = states.get(id);
+      if (!state || state.isRemoving) return;
+      state.isRemoving = true;
+
+      const survivorStates = getOrderedStates().filter((entry) => entry !== state);
+      const beforeRects = currentLayoutMode === 'stack'
+        ? new Map(survivorStates.map((entry) => [entry.el, entry.el.getBoundingClientRect()]))
+        : null;
+
+      if (state.rafId !== null) cancelAnimationFrame(state.rafId);
+      await animateSetRemoval(state);
+
+      state.el.remove();
+      states.delete(id);
+
+      if (currentLayoutMode === 'free') {
+        updateFreeRatiosFromCurrentPositions();
+        updateFreeAppHeight();
+      } else {
+        animateReflowElements(survivorStates.map((entry) => entry.el), beforeRects);
+      }
+
+      saveAppState();
+    }
+
+    async function kill(state) {
+      if (isZeroStopped(state)) {
+        if (states.size <= 1) return;
+        const confirmed = await openTwoChoiceDialog({
+          text: 'Delete?',
+          leftLabel: 'N',
+          rightLabel: 'Y',
+          leftValue: false,
+          rightValue: true,
+          cancelValue: false,
+          focus: 'left'
+        });
+        if (confirmed) await removeSet(state.id);
+        return;
+      }
+      state.running = false;
+      state.startTime = 0;
+      state.elapsedBeforeStart = 0;
+      if (state.rafId !== null) cancelAnimationFrame(state.rafId);
+      state.rafId = null;
+      renderDisplay(state, 0);
+      syncUI(state);
+      saveAppState();
+    }
+
+    function normalizeLabel(state) {
+      const clean = (state.labelEl.textContent || '').replace(/\s+/g, ' ').trim();
+      state.labelEl.textContent = clean || state.defaultLabel;
+      saveAppState();
+      refreshFreeLayoutAfterLabelChange();
+    }
+
+    function insertPlainText(event) {
+      event.preventDefault();
+      const text = (event.clipboardData || window.clipboardData).getData('text');
+      if (document.queryCommandSupported && document.queryCommandSupported('insertText')) {
+        document.execCommand('insertText', false, text);
+        return;
+      }
+      const selection = window.getSelection();
+      if (!selection || !selection.rangeCount) return;
+      selection.deleteFromDocument();
+      selection.getRangeAt(0).insertNode(document.createTextNode(text));
+      selection.collapseToEnd();
+    }
+
+    function bindLabelEvents(state) {
+      state.labelEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          state.labelEl.blur();
+        }
+      });
+      state.labelEl.addEventListener('input', saveAppState);
+      state.labelEl.addEventListener('blur', () => normalizeLabel(state));
+      state.labelEl.addEventListener('paste', insertPlainText);
+    }
+
+    function addBelow(id) {
+      if (states.size >= MAX_SETS) return;
+      const current = states.get(id);
+      if (!current) return;
+      createSet(current.el);
+    }
+
+    function getReorderSiblings(excludeEl, placeholderEl) {
+      return [...app.querySelectorAll('.set')].filter((el) => el !== excludeEl && el !== placeholderEl);
+    }
+
+    function waitForTransition(element, durationMs = 260) {
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          element.removeEventListener('transitionend', onEnd);
+          resolve();
+        };
+        const onEnd = (event) => {
+          if (event.target !== element) return;
+          finish();
+        };
+        element.addEventListener('transitionend', onEnd);
+        window.setTimeout(finish, durationMs);
+      });
+    }
+
+    function animateSetEntrance(state) {
+      const el = state?.el;
+      if (!el || !el.isConnected) return;
+
+      el.style.transition = 'none';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(20px) scale(0.985)';
+      el.style.filter = 'brightness(0.9)';
+      el.style.willChange = 'transform, opacity, filter';
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (!el.isConnected) return;
+          el.style.transition = 'opacity 220ms cubic-bezier(0.2, 0, 0.2, 1), transform 260ms cubic-bezier(0.2, 0, 0.2, 1), filter 220ms cubic-bezier(0.2, 0, 0.2, 1)';
+          el.style.opacity = '1';
+          el.style.transform = 'translateY(0) scale(1)';
+          el.style.filter = 'none';
+        });
+      });
+
+      const cleanup = () => {
+        el.style.transition = '';
+        el.style.opacity = '';
+        el.style.transform = '';
+        el.style.filter = '';
+        el.style.willChange = '';
+      };
+
+      el.addEventListener('transitionend', cleanup, { once: true });
+      window.setTimeout(cleanup, 360);
+    }
+
+    async function animateSetRemoval(state) {
+      const el = state?.el;
+      if (!el || !el.isConnected) return;
+      el.style.transition = 'opacity 220ms cubic-bezier(0.2, 0, 0.2, 1), transform 220ms cubic-bezier(0.2, 0, 0.2, 1), filter 220ms cubic-bezier(0.2, 0, 0.2, 1)';
+      el.style.willChange = 'transform, opacity, filter';
+      requestAnimationFrame(() => {
+        el.classList.add('removing');
+      });
+      await waitForTransition(el, 260);
+      el.classList.remove('removing');
+      el.style.transition = '';
+      el.style.willChange = '';
+    }
+
+    function animateReflowElements(elements, beforeRects) {
+      elements.forEach((el) => {
+        const before = beforeRects.get(el);
+        if (!before) return;
+
+        const after = el.getBoundingClientRect();
+        const deltaX = before.left - after.left;
+        const deltaY = before.top - after.top;
+        if (Math.abs(deltaX) < 0.5 && Math.abs(deltaY) < 0.5) return;
+
+        el.style.transition = 'none';
+        el.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+        el.style.willChange = 'transform';
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            el.style.transition = 'transform 190ms cubic-bezier(0.2, 0, 0.2, 1)';
+            el.style.transform = 'translate(0, 0)';
+          });
+        });
+
+        const cleanup = () => {
+          el.style.transition = '';
+          el.style.transform = '';
+          el.style.willChange = '';
+        };
+
+        el.addEventListener('transitionend', cleanup, { once: true });
+        window.setTimeout(cleanup, 280);
+      });
+    }
+
+    function movePlaceholderWithAnimation(resolveNextSibling) {
+      if (!dragState) return;
+      const siblings = getReorderSiblings(dragState.state.el, dragState.placeholder);
+      const beforeRects = new Map(siblings.map((el) => [el, el.getBoundingClientRect()]));
+      const nextSibling = resolveNextSibling(siblings);
+
+      if (nextSibling) {
+        app.insertBefore(dragState.placeholder, nextSibling);
+      } else {
+        app.appendChild(dragState.placeholder);
+      }
+
+      animateReflowElements(siblings, beforeRects);
+    }
+
+    function movePlaceholderSilently(resolveNextSibling) {
+      if (!dragState) return;
+      const siblings = getReorderSiblings(dragState.state.el, dragState.placeholder);
+      const nextSibling = resolveNextSibling(siblings);
+
+      if (nextSibling) {
+        app.insertBefore(dragState.placeholder, nextSibling);
+      } else {
+        app.appendChild(dragState.placeholder);
+      }
+    }
+
+    function moveStackPlaceholder(clientY) {
+      if (!dragState || dragState.mode !== 'stack') return;
+      movePlaceholderWithAnimation((siblings) => siblings.find((el) => {
+        const rect = el.getBoundingClientRect();
+        return clientY < rect.top + (rect.height / 2);
+      }));
+    }
+
+    function moveFreePlaceholderByCenter() {
+      if (!dragState || dragState.mode !== 'free') return;
+      const dragRect = dragState.state.el.getBoundingClientRect();
+      const dragCenter = dragRect.top + (dragRect.height / 2);
+      movePlaceholderSilently((siblings) => siblings.find((el) => {
+        const rect = el.getBoundingClientRect();
+        return dragCenter < rect.top + (rect.height / 2);
+      }));
+    }
+
+    function maybeAutoScroll(clientY) {
+      const edge = 56;
+      const step = 24;
+      if (clientY < edge) {
+        window.scrollBy(0, -step);
+      } else if (clientY > window.innerHeight - edge) {
+        window.scrollBy(0, step);
+      }
+    }
+
+    function onStackDragMove(event) {
+      if (!dragState || dragState.mode !== 'stack') return;
+      event.preventDefault();
+      dragState.state.el.style.top = `${event.clientY - dragState.offsetY}px`;
+      moveStackPlaceholder(event.clientY);
+    }
+
+    function onFreeDragMove(event) {
+      if (!dragState || dragState.mode !== 'free') return;
+      event.preventDefault();
+      maybeAutoScroll(event.clientY);
+      const topPx = event.clientY + window.scrollY - dragState.appTopDoc - dragState.offsetY;
+      setFreeTopPx(dragState.state, topPx);
+      moveFreePlaceholderByCenter();
+      const bottom = getFreeTopPx(dragState.state) + dragState.state.el.getBoundingClientRect().height;
+      updateFreeAppHeight(bottom);
+    }
+
+    function onDragMove(event) {
+      if (!dragState) return;
+      if (dragState.mode === 'stack') onStackDragMove(event);
+      else onFreeDragMove(event);
+    }
+
+    function endStackDrag() {
+      if (!dragState || dragState.mode !== 'stack') return;
+      const { state, placeholder, cleanup } = dragState;
+      cleanup();
+
+      app.insertBefore(state.el, placeholder);
+      placeholder.remove();
+
+      state.el.classList.remove('dragging');
+      clearDragFeedback(state);
+      state.el.style.position = '';
+      state.el.style.left = '';
+      state.el.style.top = '';
+      state.el.style.width = '';
+      state.el.style.zIndex = '';
+
+      dragState = null;
+      saveAppState();
+    }
+
+    function endFreeDrag() {
+      if (!dragState || dragState.mode !== 'free') return;
+      const { state, placeholder, cleanup } = dragState;
+      const animatedStates = getOrderedStates().filter((entry) => entry !== state);
+      const beforeRects = new Map(animatedStates.map((entry) => [entry.el, entry.el.getBoundingClientRect()]));
+      cleanup();
+
+      app.insertBefore(state.el, placeholder);
+      placeholder.remove();
+      state.el.classList.remove('dragging');
+      clearDragFeedback(state);
+      state.el.style.zIndex = '';
+
+      const finalTop = getFreeTopPx(state);
+      dragState = null;
+      normalizeFreeLayout(state, finalTop);
+      animateReflowElements(animatedStates.map((entry) => entry.el), beforeRects);
+      saveAppState();
+    }
+
+    function endDrag() {
+      if (!dragState) return;
+      if (dragState.mode === 'stack') endStackDrag();
+      else endFreeDrag();
+    }
+
+
+    function applyDragFeedback(state) {
+      state.el.classList.add('drag-feedback');
+    }
+
+    function clearDragFeedback(state) {
+      state.el.classList.remove('drag-feedback');
+    }
+
+    function beginStackReorder(event, state) {
+      if (dragState) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      event.preventDefault();
+
+      const rect = state.el.getBoundingClientRect();
+      const placeholder = document.createElement('section');
+      placeholder.className = 'set set-placeholder';
+      placeholder.style.height = `${rect.height}px`;
+      const pointerTarget = event.currentTarget && typeof event.currentTarget.setPointerCapture === 'function'
+        ? event.currentTarget
+        : null;
+      const pointerId = event.pointerId;
+
+      app.insertBefore(placeholder, state.el);
+
+      state.el.classList.add('dragging');
+      applyDragFeedback(state);
+      state.el.style.position = 'fixed';
+      state.el.style.left = `${rect.left}px`;
+      state.el.style.top = `${rect.top}px`;
+      state.el.style.width = `${rect.width}px`;
+      state.el.style.zIndex = '1000';
+
+      if (pointerTarget && pointerId !== undefined) {
+        try {
+          pointerTarget.setPointerCapture(pointerId);
+        } catch (error) {
+          console.warn('Pointer capture failed for stack reorder:', error);
+        }
+      }
+
+      const onPointerMove = (moveEvent) => {
+        if (pointerId !== undefined && moveEvent.pointerId !== pointerId) return;
+        onDragMove(moveEvent);
+      };
+      const onPointerUp = (upEvent) => {
+        if (pointerId !== undefined && upEvent.pointerId !== pointerId) return;
+        endDrag();
+      };
+      const onPointerCancel = (cancelEvent) => {
+        if (pointerId !== undefined && cancelEvent.pointerId !== pointerId) return;
+        endDrag();
+      };
+
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+
+      dragState = {
+        mode: 'stack',
+        state,
+        placeholder,
+        offsetY: event.clientY - rect.top,
+        pointerId,
+        pointerTarget,
+        cleanup() {
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerup', onPointerUp);
+          window.removeEventListener('pointercancel', onPointerCancel);
+          if (pointerTarget && pointerId !== undefined && typeof pointerTarget.releasePointerCapture === 'function') {
+            try {
+              if (typeof pointerTarget.hasPointerCapture !== 'function' || pointerTarget.hasPointerCapture(pointerId)) {
+                pointerTarget.releasePointerCapture(pointerId);
+              }
+            } catch (error) {
+              console.warn('Pointer capture release failed for stack reorder:', error);
+            }
+          }
+        }
+      };
+    }
+
+    function beginFreeReorder(event, state) {
+      if (dragState) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      event.preventDefault();
+
+      const placeholder = document.createElement('div');
+      placeholder.className = 'order-placeholder';
+      app.insertBefore(placeholder, state.el.nextSibling);
+
+      const rect = state.el.getBoundingClientRect();
+      const pointerTarget = event.currentTarget && typeof event.currentTarget.setPointerCapture === 'function'
+        ? event.currentTarget
+        : null;
+      const pointerId = event.pointerId;
+
+      state.el.classList.add('dragging');
+      applyDragFeedback(state);
+      state.el.style.zIndex = '1000';
+
+      if (pointerTarget && pointerId !== undefined) {
+        try {
+          pointerTarget.setPointerCapture(pointerId);
+        } catch (error) {
+          console.warn('Pointer capture failed for free reorder:', error);
+        }
+      }
+
+      const onPointerMove = (moveEvent) => {
+        if (pointerId !== undefined && moveEvent.pointerId !== pointerId) return;
+        onDragMove(moveEvent);
+      };
+      const onPointerUp = (upEvent) => {
+        if (pointerId !== undefined && upEvent.pointerId !== pointerId) return;
+        endDrag();
+      };
+      const onPointerCancel = (cancelEvent) => {
+        if (pointerId !== undefined && cancelEvent.pointerId !== pointerId) return;
+        endDrag();
+      };
+
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+
+      dragState = {
+        mode: 'free',
+        state,
+        placeholder,
+        offsetY: event.clientY - rect.top,
+        appTopDoc: app.getBoundingClientRect().top + window.scrollY,
+        pointerId,
+        pointerTarget,
+        cleanup() {
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerup', onPointerUp);
+          window.removeEventListener('pointercancel', onPointerCancel);
+          if (pointerTarget && pointerId !== undefined && typeof pointerTarget.releasePointerCapture === 'function') {
+            try {
+              if (typeof pointerTarget.hasPointerCapture !== 'function' || pointerTarget.hasPointerCapture(pointerId)) {
+                pointerTarget.releasePointerCapture(pointerId);
+              }
+            } catch (error) {
+              console.warn('Pointer capture release failed for free reorder:', error);
+            }
+          }
+        }
+      };
+    }
+
+    function beginReorder(event, state) {
+      if (currentLayoutMode === 'free') beginFreeReorder(event, state);
+      else beginStackReorder(event, state);
+    }
+
+    function applyStackModeClasses() {
+      page.classList.remove('free-mode');
+      app.classList.remove('free-mode');
+      app.style.height = '';
+    }
+
+    function applyFreeModeClasses() {
+      page.classList.add('free-mode');
+      app.classList.add('free-mode');
+    }
+
+    function animateSetsIntoCurrentLayout(previousRects) {
+      getOrderedStates().forEach((state) => {
+        const before = previousRects.get(state.id);
+        if (!before) return;
+
+        const after = state.el.getBoundingClientRect();
+        const deltaX = before.left - after.left;
+        const deltaY = before.top - after.top;
+        if (Math.abs(deltaX) < 0.5 && Math.abs(deltaY) < 0.5) return;
+
+        state.el.style.transition = 'none';
+        state.el.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+        state.el.style.willChange = 'transform';
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            state.el.style.transition = 'transform 220ms ease';
+            state.el.style.transform = 'translate(0, 0)';
+          });
+        });
+
+        const cleanup = () => {
+          state.el.style.transition = '';
+          state.el.style.transform = '';
+          state.el.style.willChange = '';
+        };
+
+        state.el.addEventListener('transitionend', cleanup, { once: true });
+        window.setTimeout(cleanup, 320);
+      });
+    }
+
+    function switchToStackMode(shouldPersist = true) {
+      if (currentLayoutMode === 'stack') {
+        if (shouldPersist) saveAppState();
+        return;
+      }
+
+      const previousRects = new Map(
+        getOrderedStates().map((state) => [state.id, state.el.getBoundingClientRect()])
+      );
+
+      currentLayoutMode = 'stack';
+      applyStackModeClasses();
+      getOrderedStates().forEach((state) => clearFreePlacement(state));
+      animateSetsIntoCurrentLayout(previousRects);
+      if (shouldPersist) saveAppState();
+    }
+
+    function switchToFreeMode(shouldPersist = true, restoreFromSaved = false) {
+      if (currentLayoutMode === 'free' && !restoreFromSaved) {
+        if (shouldPersist) saveAppState();
+        return;
+      }
+
+      const ordered = getOrderedStates();
+      if (!ordered.length) {
+        currentLayoutMode = 'free';
+        applyFreeModeClasses();
+        if (shouldPersist) saveAppState();
+        return;
+      }
+
+      const startingTops = restoreFromSaved
+        ? null
+        : ordered.map((state) => state.el.getBoundingClientRect().top + window.scrollY);
+
+      currentLayoutMode = 'free';
+      applyFreeModeClasses();
+
+      if (restoreFromSaved) {
+        applyFreeLayoutFromRatios();
+      } else {
+        ordered.forEach((state, index) => setFreeTopPx(state, startingTops[index]));
+        updateFreeRatiosFromCurrentPositions();
+        updateFreeAppHeight();
+      }
+
+      if (shouldPersist) saveAppState();
+    }
+
+    async function openModeChoice() {
+      const choice = await openTwoChoiceDialog({
+        text: 'Mode?',
+        leftLabel: 'free',
+        rightLabel: 'stack',
+        leftValue: 'free',
+        rightValue: 'stack',
+        cancelValue: null,
+        focus: currentLayoutMode === 'free' ? 'left' : 'right'
+      });
+
+      if (choice === 'free') {
+        if (currentLayoutMode !== 'free') switchToFreeMode();
+        return;
+      }
+      if (choice === 'stack') {
+        if (currentLayoutMode !== 'stack') switchToStackMode();
+      }
+    }
+
+    function scheduleFreeResizeRefresh() {
+      if (currentLayoutMode !== 'free') return;
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = null;
+        applyFreeLayoutFromRatios();
+        saveAppState();
+      });
+    }
+
+    function createSet(insertAfterEl = null, seed = null, shouldPersist = true) {
+      if (states.size >= MAX_SETS) return null;
+
+      const shouldAnimateEntry = shouldPersist && !seed;
+      const beforeRects = shouldAnimateEntry
+        ? new Map(getOrderedStates().map((entry) => [entry.el, entry.el.getBoundingClientRect()]))
+        : null;
+
+      const id = Number.isInteger(seed?.id) ? seed.id : nextSetId++;
+      nextSetId = Math.max(nextSetId, id + 1);
+
+      const defaultLabel = typeof seed?.defaultLabel === 'string' && seed.defaultLabel.trim()
+        ? seed.defaultLabel.trim()
+        : `stopwatch${nextLabelNumber++}`;
+
+      const setEl = document.createElement('section');
+      setEl.className = 'set';
+      setEl.dataset.id = String(id);
+
+      const labelEl = document.createElement('div');
+      labelEl.className = 'label-box';
+      labelEl.contentEditable = 'true';
+      labelEl.spellcheck = false;
+      labelEl.setAttribute('aria-label', 'Stopwatch name');
+      labelEl.textContent = (typeof seed?.label === 'string' && seed.label.replace(/\s+/g, ' ').trim()) || defaultLabel;
+
+      const clockBox = document.createElement('div');
+      clockBox.className = 'clock-box';
+      const timeEl = document.createElement('div');
+      timeEl.className = 'time';
+      timeEl.setAttribute('aria-label', 'Stopwatch display');
+
+      const leftDigit = document.createElement('span');
+      leftDigit.className = 'time-char left-digit';
+      leftDigit.setAttribute('role', 'button');
+      leftDigit.tabIndex = 0;
+      leftDigit.title = 'Add stopwatch below';
+      leftDigit.setAttribute('aria-label', 'Add stopwatch below');
+
+      const modeDigit = document.createElement('span');
+      modeDigit.className = 'time-char mode-digit';
+      modeDigit.setAttribute('role', 'button');
+      modeDigit.tabIndex = 0;
+      modeDigit.title = 'Choose layout mode';
+      modeDigit.setAttribute('aria-label', 'Choose layout mode');
+
+      const colon1 = document.createElement('span');
+      colon1.className = 'time-char';
+      colon1.textContent = ':';
+
+      const minutesEl = document.createElement('span');
+      minutesEl.className = 'time-char';
+
+      const middleHandleHitbox = document.createElement('span');
+      middleHandleHitbox.className = 'drag-handle-hitbox';
+
+      const middleColon = document.createElement('span');
+      middleColon.className = 'time-char drag-handle';
+      middleColon.textContent = ':';
+      middleColon.title = 'Drag to reorder stopwatch';
+      middleColon.setAttribute('role', 'button');
+      middleColon.tabIndex = 0;
+      middleColon.setAttribute('aria-label', 'Drag to reorder stopwatch');
+
+      middleHandleHitbox.appendChild(middleColon);
+
+      const secondsEl = document.createElement('span');
+      secondsEl.className = 'time-char';
+
+      const colon3 = document.createElement('span');
+      colon3.className = 'time-char';
+      colon3.textContent = ':';
+
+      const centisecondsTensEl = document.createElement('span');
+      centisecondsTensEl.className = 'time-char';
+
+      const rightmostDigitEl = document.createElement('span');
+      rightmostDigitEl.className = 'time-char rightmost-digit';
+      rightmostDigitEl.setAttribute('role', 'button');
+      rightmostDigitEl.tabIndex = 0;
+      rightmostDigitEl.title = 'Toggle page background';
+      rightmostDigitEl.setAttribute('aria-label', 'Toggle page background');
+
+      timeEl.append(
+        leftDigit,
+        modeDigit,
+        colon1,
+        minutesEl,
+        middleHandleHitbox,
+        secondsEl,
+        colon3,
+        centisecondsTensEl,
+        rightmostDigitEl
+      );
+      clockBox.appendChild(timeEl);
+
+      const buttons = document.createElement('div');
+      buttons.className = 'buttons';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn toggle paused';
+      toggleBtn.setAttribute('aria-label', 'Toggle');
+      toggleBtn.innerHTML = '<span class="btn-label">T</span>';
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'btn reset';
+      resetBtn.setAttribute('aria-label', 'Reset');
+      resetBtn.innerHTML = '<span class="btn-label">R</span>';
+
+      const killBtn = document.createElement('button');
+      killBtn.type = 'button';
+      killBtn.className = 'btn kill';
+      killBtn.setAttribute('aria-label', 'Kill');
+      killBtn.innerHTML = '<span class="btn-label">K</span>';
+
+      const toggleHapticInput = createHapticOverlay(toggleBtn, { togglePreview: true });
+      const resetHapticInput = createHapticOverlay(resetBtn, { liveRedPress: true });
+      const killHapticInput = createHapticOverlay(killBtn, { liveRedPress: true });
+
+      buttons.append(toggleBtn, resetBtn, killBtn);
+      setEl.append(labelEl, clockBox, buttons);
+
+      if (insertAfterEl && insertAfterEl.parentNode === app) {
+        insertAfterEl.insertAdjacentElement('afterend', setEl);
+      } else {
+        app.appendChild(setEl);
+      }
+
+      const state = {
+        id,
+        el: setEl,
+        labelEl,
+        leftDigit,
+        modeDigit,
+        minutesEl,
+        secondsEl,
+        centisecondsTensEl,
+        rightmostDigitEl,
+        middleHandleHitbox,
+        middleColon,
+        toggleBtn,
+        resetBtn,
+        killBtn,
+        toggleHapticInput,
+        resetHapticInput,
+        killHapticInput,
+        running: Boolean(seed?.running),
+        startTime: Number.isFinite(Number(seed?.startTime)) ? Number(seed.startTime) : 0,
+        elapsedBeforeStart: Math.max(0, Math.floor(Number(seed?.elapsedBeforeStart) || 0)),
+        resetAltRest: seed?.resetAltRest === true,
+        killAltRest: seed?.killAltRest === true,
+        freeTopPx: null,
+        freeTopRatio: Number.isFinite(Number(seed?.freeTopRatio)) ? Number(seed.freeTopRatio) : null,
+        rafId: null,
+        defaultLabel
+      };
+
+      if (!state.running) {
+        state.startTime = 0;
+      }
+
+      states.set(id, state);
+      renderDisplay(state, getElapsed(state));
+      syncUI(state);
+      bindLabelEvents(state);
+
+      bindHapticButtonAction(toggleBtn, toggleHapticInput, () => toggle(state));
+      bindHapticButtonAction(resetBtn, resetHapticInput, () => {
+        toggleResetRestVisual(state);
+        reset(state);
+      }, { resetAfterTap: true });
+      bindHapticButtonAction(killBtn, killHapticInput, () => {
+        toggleKillRestVisual(state);
+        kill(state);
+      }, { resetAfterTap: true });
+      leftDigit.addEventListener('click', () => addBelow(id));
+      leftDigit.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          addBelow(id);
+        }
+      });
+      modeDigit.addEventListener('click', () => openModeChoice());
+      modeDigit.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openModeChoice();
+        }
+      });
+      middleHandleHitbox.addEventListener('pointerdown', (event) => beginReorder(event, state));
+      middleColon.addEventListener('pointerdown', (event) => beginReorder(event, state));
+      rightmostDigitEl.addEventListener('click', () => togglePageBackground());
+      rightmostDigitEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          togglePageBackground();
+        }
+      });
+
+      if (state.running) frame(state);
+
+      if (currentLayoutMode === 'free' && shouldPersist) {
+        applyFreeModeClasses();
+        const ordered = getOrderedStates();
+        const index = ordered.indexOf(state);
+        const previousState = index > 0 ? ordered[index - 1] : null;
+        const previousBottom = previousState
+          ? getFreeTopPx(previousState) + previousState.el.getBoundingClientRect().height
+          : 0;
+        setFreeTopPx(state, previousBottom);
+        normalizeFreeLayout(state, previousBottom);
+      }
+
+      if (shouldAnimateEntry) {
+        animateSetEntrance(state);
+        if (beforeRects && currentLayoutMode !== 'free') {
+          animateReflowElements([...beforeRects.keys()], beforeRects);
+        }
+      }
+
+      if (shouldPersist) saveAppState();
+      return state;
+    }
+
+    function restoreApp() {
+      const saved = loadSavedAppState();
+      const restoreLayoutMode = saved?.layoutMode === 'free' ? 'free' : 'stack';
+
+      if (saved) {
+        isPageBackgroundDark = saved.isPageBackgroundDark !== false;
+        nextSetId = Number.isInteger(saved.nextSetId) && saved.nextSetId > 0 ? saved.nextSetId : 1;
+        nextLabelNumber = Number.isInteger(saved.nextLabelNumber) && saved.nextLabelNumber > 0 ? saved.nextLabelNumber : 1;
+      }
+
+      currentLayoutMode = 'stack';
+      applyPageBackground();
+      applyStackModeClasses();
+
+      const savedSets = saved?.sets?.slice(0, MAX_SETS) || [];
+      if (savedSets.length) {
+        savedSets.forEach((savedSet) => {
+          createSet(null, savedSet, false);
+        });
+        if (restoreLayoutMode === 'free') {
+          switchToFreeMode(false, true);
+        } else {
+          currentLayoutMode = 'stack';
+          applyStackModeClasses();
+        }
+        saveAppState();
+        return;
+      }
+
+      currentLayoutMode = 'stack';
+      createSet(null, null, false);
+      saveAppState();
+    }
+
+    choiceLeft.addEventListener('click', () => {
+      if (!dialogConfig) return;
+      closeChoiceDialog(dialogConfig.leftValue);
+    });
+    choiceRight.addEventListener('click', () => {
+      if (!dialogConfig) return;
+      closeChoiceDialog(dialogConfig.rightValue);
+    });
+    choiceOverlay.addEventListener('click', (event) => {
+      if (!dialogConfig) return;
+      if (event.target === choiceOverlay) closeChoiceDialog(dialogConfig.cancelValue);
+    });
+    window.addEventListener('keydown', (event) => {
+      if (!dialogConfig) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeChoiceDialog(dialogConfig.cancelValue);
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        closeChoiceDialog(dialogConfig.rightValue);
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (dialogConfig) fitOpenDialog();
+      if (currentLayoutMode === 'free') {
+        scheduleFreeResizeRefresh();
+      }
+    });
+    window.addEventListener('pagehide', saveAppState);
+    window.addEventListener('beforeunload', saveAppState);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        saveAppState();
+      }
+    });
+
+    restoreApp();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((error) => {
+          console.error('Service worker registration failed:', error);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
